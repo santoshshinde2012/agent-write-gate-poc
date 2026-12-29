@@ -19,9 +19,13 @@ def test_create_execute_and_drop_branch(conn_factory, seeded_db):
         )
         assert affected == 6
 
-        with conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT COUNT(*) AS cnt FROM subscriptions WHERE credit_balance_usd > 0")
-                assert cur.fetchone()["cnt"] == 0
+        with (
+            conn_factory.connect() as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM subscriptions WHERE credit_balance_usd > 0"
+            )
+            assert cur.fetchone()["cnt"] == 0
     finally:
         bm.drop_branch(branch)

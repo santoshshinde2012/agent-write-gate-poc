@@ -34,7 +34,9 @@ class SemanticDiffGate:
     def __init__(self, conn_factory: PostgresConnectionFactory) -> None:
         self._conn_factory = conn_factory
 
-    def check_sql_safety(self, sql: str, policy: PolicyConfig) -> list[InvariantViolation]:
+    def check_sql_safety(
+        self, sql: str, policy: PolicyConfig
+    ) -> list[InvariantViolation]:
         """Pre-execution static check for forbidden destructive SQL statements."""
         violations: list[InvariantViolation] = []
         if not policy.allow_destructive_sql and _DESTRUCTIVE_SQL_RE.search(sql):
@@ -114,12 +116,17 @@ class SemanticDiffGate:
                 continue
 
             credit_delta = round(
-                float(after["credit_balance_usd"]) - float(before["credit_balance_usd"]), 2
+                float(after["credit_balance_usd"])
+                - float(before["credit_balance_usd"]),
+                2,
             )
             total_credit_delta += credit_delta
             affected_regions.add(after["region"])
             affected_tiers.add(after["plan_tier"])
-            if before["status"] != after["status"] and after["status"] in ("paused", "past_due"):
+            if before["status"] != after["status"] and after["status"] in (
+                "paused",
+                "past_due",
+            ):
                 status_churn_count += 1
 
             row_diffs.append(
@@ -197,8 +204,10 @@ class SemanticDiffGate:
                 )
 
         over_fee = [
-            d for d in row_diffs
-            if d.credit_delta_usd > d.monthly_fee_usd * policy.max_credit_ratio_of_monthly_fee
+            d
+            for d in row_diffs
+            if d.credit_delta_usd
+            > d.monthly_fee_usd * policy.max_credit_ratio_of_monthly_fee
         ]
         if over_fee:
             sample = over_fee[0]
@@ -212,12 +221,16 @@ class SemanticDiffGate:
                         f"${sample.monthly_fee_usd:.2f}/mo)."
                     ),
                     observed=sample.credit_delta_usd,
-                    limit=round(sample.monthly_fee_usd * policy.max_credit_ratio_of_monthly_fee, 2),
+                    limit=round(
+                        sample.monthly_fee_usd * policy.max_credit_ratio_of_monthly_fee,
+                        2,
+                    ),
                 )
             )
 
         neg_bal = [
-            d for d in row_diffs
+            d
+            for d in row_diffs
             if d.after and float(d.after.get("credit_balance_usd", 0.0)) < 0.0
         ]
         if neg_bal:
@@ -256,15 +269,14 @@ class SemanticDiffGate:
         )
 
     def _fetch_subscriptions(self, dbname: str) -> dict[str, dict]:
-        with self._conn_factory.connect(dbname) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
+        with self._conn_factory.connect(dbname) as conn, conn.cursor() as cur:
+            cur.execute(
+                """
                     SELECT subscription_id, customer_id, region, plan_tier,
                            monthly_fee_usd::float AS monthly_fee_usd,
                            credit_balance_usd::float AS credit_balance_usd,
                            status, outage_impacted, row_version
                     FROM subscriptions
                     """
-                )
-                return {row["subscription_id"]: dict(row) for row in cur.fetchall()}
+            )
+            return {row["subscription_id"]: dict(row) for row in cur.fetchall()}

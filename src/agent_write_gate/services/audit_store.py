@@ -1,4 +1,4 @@
-"""Immutable Delta Lake audit ledger backed by deltalake and queried via DuckDB."""
+"""Separate Delta Lake audit log backed by deltalake and queried via DuckDB."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ _ARROW_SCHEMA = pa.schema(
 
 
 class DeltaAuditStore:
-    """Appends immutable gate decisions to a local Delta Lake table and queries via DuckDB."""
+    """Appends gate decisions to a local Delta Lake table and queries via DuckDB."""
 
     def __init__(self, table_path: Path) -> None:
         self._table_path = table_path
@@ -57,7 +57,9 @@ class DeltaAuditStore:
     def query_recent(self, limit: int = 100) -> list[dict[str, Any]]:
         if not self._exists():
             return []
-        arrow_tbl = DeltaTable(str(self._table_path)).to_pyarrow_table()
+        arrow_tbl = DeltaTable(str(self._table_path)).to_pyarrow_table(
+            engine="datafusion"
+        )
         con = duckdb.connect()
         try:
             con.register("mutation_audit_delta", arrow_tbl)
@@ -81,7 +83,9 @@ class DeltaAuditStore:
     def count_by_decision_id(self, decision_id: str) -> int:
         if not self._exists():
             return 0
-        arrow_tbl = DeltaTable(str(self._table_path)).to_pyarrow_table()
+        arrow_tbl = DeltaTable(str(self._table_path)).to_pyarrow_table(
+            engine="datafusion"
+        )
         con = duckdb.connect()
         try:
             con.register("mutation_audit_delta", arrow_tbl)
@@ -105,7 +109,7 @@ class DeltaAuditStore:
                 "delta_version": -1,
             }
         dt = DeltaTable(str(self._table_path))
-        arrow_tbl = dt.to_pyarrow_table()
+        arrow_tbl = dt.to_pyarrow_table(engine="datafusion")
         con = duckdb.connect()
         try:
             con.register("mutation_audit_delta", arrow_tbl)

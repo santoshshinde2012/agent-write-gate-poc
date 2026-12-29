@@ -20,10 +20,15 @@ def test_crash_rollback_and_idempotent_replay(gate, conn_factory, settings):
             simulate_crash_before_commit=True,
         )
 
-    with conn_factory.connect() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS cnt FROM credit_ledger WHERE decision_id = %s", (ticket.decision_id,))
-            assert cur.fetchone()["cnt"] == 0
+    with (
+        conn_factory.connect() as conn,
+        conn.cursor() as cur,
+    ):
+        cur.execute(
+            "SELECT COUNT(*) AS cnt FROM credit_ledger WHERE decision_id = %s",
+            (ticket.decision_id,),
+        )
+        assert cur.fetchone()["cnt"] == 0
 
     first = gate.evaluate_and_execute(ticket, mode=ExecutionMode.APPLY)
     assert first.outcome == GateOutcome.APPLIED
@@ -33,16 +38,15 @@ def test_crash_rollback_and_idempotent_replay(gate, conn_factory, settings):
     assert second.outcome == GateOutcome.ALREADY_APPLIED
     assert second.idempotent_replay is True
 
-    with conn_factory.connect() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_usd), 0)::float AS total "
-                "FROM credit_ledger WHERE decision_id = %s",
-                (ticket.decision_id,),
-            )
-            row = cur.fetchone()
-            assert row["cnt"] == 4
-            assert abs(row["total"] - 140.0) < 0.01
+    with conn_factory.connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_usd), 0)::float AS total "
+            "FROM credit_ledger WHERE decision_id = %s",
+            (ticket.decision_id,),
+        )
+        row = cur.fetchone()
+        assert row["cnt"] == 4
+        assert abs(row["total"] - 140.0) < 0.01
 
     audit = DeltaAuditStore(settings.delta_path)
     assert audit.count_by_decision_id(ticket.decision_id) == 1

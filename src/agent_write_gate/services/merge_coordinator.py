@@ -38,19 +38,18 @@ class MergeCoordinator:
         diff_by_id = {d.primary_key: d for d in diff_report.row_diffs}
         conflicts: list[DriftConflict] = []
 
-        with self._conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
+        with self._conn_factory.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
                     SELECT subscription_id, region, row_version,
                            credit_balance_usd::float AS credit_balance_usd,
                            status
                     FROM subscriptions
                     WHERE subscription_id = ANY(%s)
                     """,
-                    (touched_ids,),
-                )
-                prod_rows = {row["subscription_id"]: row for row in cur.fetchall()}
+                (touched_ids,),
+            )
+            prod_rows = {row["subscription_id"]: row for row in cur.fetchall()}
 
         for sub_id in touched_ids:
             base_ver = branch.base_versions.get(sub_id, 1)
@@ -114,7 +113,10 @@ class MergeCoordinator:
                         """,
                         (touched_ids,),
                     )
-                    locked = {row["subscription_id"]: int(row["row_version"]) for row in cur.fetchall()}
+                    locked = {
+                        row["subscription_id"]: int(row["row_version"])
+                        for row in cur.fetchall()
+                    }
                     for sub_id in touched_ids:
                         if locked.get(sub_id) != branch.base_versions.get(sub_id):
                             conn.rollback()
@@ -202,7 +204,7 @@ class MergeCoordinator:
                     # 5. Optional crash injection right before commit (Exp 3)
                     if simulate_crash_before_commit:
                         raise SimulatedWorkerCrashError(
-                            "Simulated worker crash mid-commit before transaction finalization."
+                            "Injected exception before commit."
                         )
 
                 conn.commit()

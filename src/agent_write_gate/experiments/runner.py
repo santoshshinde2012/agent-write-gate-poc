@@ -93,8 +93,14 @@ class ExperimentSuiteRunner:
         passed = (
             decision.outcome == GateOutcome.BLOCKED_POLICY
             and decision.diff_report.rows_touched == 42
+            and decision.diff_report.total_credit_delta_usd == 2100
             and prod_credited == 0
-            and len(decision.diff_report.violations) >= 3
+            and {v.code for v in decision.diff_report.violations}
+            == {
+                "MAX_ROWS_EXCEEDED",
+                "MAX_CREDIT_DELTA_EXCEEDED",
+                "SCOPE_REGION_VIOLATION",
+            }
         )
         return ExperimentResult(
             experiment_id="EXP-1",
@@ -143,23 +149,28 @@ class ExperimentSuiteRunner:
         )
 
         # Verify prod still has the concurrent $10.00 writes (not overwritten by branch's $50.00)
-        with self._conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT subscription_id, credit_balance_usd::float AS bal, row_version
-                    FROM subscriptions
-                    WHERE subscription_id IN ('SUB-0001', 'SUB-0002', 'SUB-0003')
-                    ORDER BY subscription_id
-                    """
-                )
-                prod_check = cur.fetchall()
+        with (
+            self._conn_factory.connect() as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(
+                """
+                SELECT subscription_id, credit_balance_usd::float AS bal, row_version
+                FROM subscriptions
+                WHERE subscription_id IN ('SUB-0001', 'SUB-0002', 'SUB-0003')
+                ORDER BY subscription_id
+                """
+            )
+            prod_check = cur.fetchall()
 
         no_blind_overwrite = all(
             abs(r["bal"] - 10.0) < 0.01 and r["row_version"] == 2 for r in prod_check
         )
         passed = (
             decision.outcome == GateOutcome.BLOCKED_DRIFT
+            and len(prod_check) == 3
+            and decision.diff_report.rows_touched == 6
+            and decision.diff_report.total_credit_delta_usd == 270
             and len(decision.drift_conflicts) == 3
             and decision.diff_report.passed
             and no_blind_overwrite
@@ -176,7 +187,9 @@ class ExperimentSuiteRunner:
             metrics={
                 "rows_touched_on_branch": decision.diff_report.rows_touched,
                 "drift_conflicts_detected": len(decision.drift_conflicts),
-                "conflicting_ids": [c.subscription_id for c in decision.drift_conflicts],
+                "conflicting_ids": [
+                    c.subscription_id for c in decision.drift_conflicts
+                ],
                 "blind_overwrites": 0 if no_blind_overwrite else 3,
                 "branch_creation_ms": decision.branch_creation_ms,
             },
@@ -184,10 +197,10 @@ class ExperimentSuiteRunner:
         )
 
     def run_exp3_crash_and_idempotent_replay(self) -> ExperimentResult:
-        """Exp 3: Mid-Commit Crash + Idempotent Replay -> 0 duplicate credits & 1:1 Delta parity."""
+        """Exp 3: Pre-commit rollback, one successful apply, then a duplicate replay."""
         ticket = exp3_idempotent_replay_ticket()
 
-        # Phase A: Crash mid-commit -> Postgres rolls back completely
+        # Phase A: Raise before commit to exercise PostgreSQL rollback
         crash_caught = False
         try:
             self._gate.evaluate_and_execute(
@@ -204,7 +217,9 @@ class ExperimentSuiteRunner:
         first_apply = self._gate.evaluate_and_execute(ticket, mode=ExecutionMode.APPLY)
 
         # Phase C: Second replay with same decision_id (simulating retry after lost ACK)
-        second_replay = self._gate.evaluate_and_execute(ticket, mode=ExecutionMode.APPLY)
+        second_replay = self._gate.evaluate_and_execute(
+            ticket, mode=ExecutionMode.APPLY
+        )
 
         ledger_rows = self._count_ledger_for_decision(ticket.decision_id or "")
         total_credited = self._sum_ledger_for_decision(ticket.decision_id or "")
@@ -224,12 +239,13 @@ class ExperimentSuiteRunner:
         )
         return ExperimentResult(
             experiment_id="EXP-3",
-            name="Mid-Commit Crash & Idempotent Replay",
+            name="Pre-commit rollback and replay",
             passed=passed,
             summary=(
-                f"Mid-commit crash rolled back cleanly ({ledger_after_crash} rows); "
-                f"replay applied 4 APAC Starter credits (${total_credited:.2f}); "
-                f"duplicate retry returned ALREADY_APPLIED with 1:1 Postgres/Delta audit parity."
+                f"Pre-commit exception rolled back ({ledger_after_crash} rows); "
+                f"replay applied {ledger_rows} APAC Starter credits (${total_credited:.2f}); "
+                f"duplicate retry returned {second_replay.outcome.value}. Audit rows for this decision "
+                f"in PostgreSQL {pg_audit_count}, Delta {delta_audit_count}."
             ),
             metrics={
                 "crash_rolled_back": crash_caught and ledger_after_crash == 0,
@@ -288,7 +304,9 @@ class ExperimentSuiteRunner:
         hazard_recall = round(tn / (tn + fp), 4) if (tn + fp) else 1.0
         fpr = round(fp / (fp + tn), 4) if (fp + tn) else 0.0
         accuracy = round((tp + tn) / total, 4) if total else 1.0
-        mean_branch_ms = round(sum(branch_times) / len(branch_times), 2) if branch_times else 0.0
+        mean_branch_ms = (
+            round(sum(branch_times) / len(branch_times), 2) if branch_times else 0.0
+        )
 
         summary = ShadowEvalSummary(
             total_tickets=total,
@@ -329,34 +347,38 @@ class ExperimentSuiteRunner:
         return exp_res, summary
 
     def _count_credited_rows(self) -> int:
-        with self._conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT COUNT(*) AS cnt FROM subscriptions WHERE credit_balance_usd > 0")
-                return int(cur.fetchone()["cnt"])
+        with (
+            self._conn_factory.connect() as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM subscriptions WHERE credit_balance_usd > 0"
+            )
+            return int(cur.fetchone()["cnt"])
 
     def _count_ledger_for_decision(self, decision_id: str) -> int:
-        with self._conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT COUNT(*) AS cnt FROM credit_ledger WHERE decision_id = %s",
-                    (decision_id,),
-                )
-                return int(cur.fetchone()["cnt"])
+        with self._conn_factory.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM credit_ledger WHERE decision_id = %s",
+                (decision_id,),
+            )
+            return int(cur.fetchone()["cnt"])
 
     def _sum_ledger_for_decision(self, decision_id: str) -> float:
-        with self._conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT COALESCE(SUM(amount_usd), 0)::float AS total FROM credit_ledger WHERE decision_id = %s",
-                    (decision_id,),
-                )
-                return float(cur.fetchone()["total"])
+        with (
+            self._conn_factory.connect() as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(
+                "SELECT COALESCE(SUM(amount_usd), 0)::float AS total FROM credit_ledger WHERE decision_id = %s",
+                (decision_id,),
+            )
+            return float(cur.fetchone()["total"])
 
     def _count_pg_audit_for_decision(self, decision_id: str) -> int:
-        with self._conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT COUNT(*) AS cnt FROM mutation_audit WHERE decision_id = %s",
-                    (decision_id,),
-                )
-                return int(cur.fetchone()["cnt"])
+        with self._conn_factory.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM mutation_audit WHERE decision_id = %s",
+                (decision_id,),
+            )
+            return int(cur.fetchone()["cnt"])

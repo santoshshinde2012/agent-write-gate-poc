@@ -13,7 +13,10 @@ from agent_write_gate.db.connection import PostgresConnectionFactory
 from agent_write_gate.domain.models import ExecutionMode, Ticket
 from agent_write_gate.domain.policies import PolicyConfig
 from agent_write_gate.experiments.runner import ExperimentSuiteRunner
-from agent_write_gate.services.agent_adapter import DeterministicBillingAgent, OllamaBillingAgent
+from agent_write_gate.services.agent_adapter import (
+    DeterministicBillingAgent,
+    OllamaBillingAgent,
+)
 from agent_write_gate.services.audit_store import DeltaAuditStore
 from agent_write_gate.services.branch_manager import PostgresBranchManager
 from agent_write_gate.services.diff_gate import SemanticDiffGate
@@ -47,15 +50,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api = FastAPI(
         title="Agent Write Gate API",
         version="0.1.0",
-        description="Copy-on-write Postgres branching, semantic diff gating, drift detection, and Delta Lake audit lineage.",
+        description="PostgreSQL template cloning, semantic diff gating, drift detection, and Delta Lake audit lineage.",
     )
 
     @api.get("/health")
     def health() -> dict[str, Any]:
-        with conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 AS ok")
-                cur.fetchone()
+        with conn_factory.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT 1 AS ok")
+            cur.fetchone()
         return {"status": "ok", "pg_port": cfg.pg_port, "prod_db": cfg.pg_prod_db}
 
     @api.post("/api/seed")
@@ -65,22 +67,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @api.get("/api/stats")
     def stats() -> dict[str, Any]:
-        with conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT
-                        COUNT(*) AS total_subscriptions,
-                        SUM(CASE WHEN outage_impacted THEN 1 ELSE 0 END) AS outage_impacted,
-                        COALESCE(SUM(credit_balance_usd), 0)::float AS total_credits_usd
-                    FROM subscriptions
-                    """
-                )
-                sub_stats = dict(cur.fetchone())
-                cur.execute("SELECT COUNT(*) AS cnt FROM credit_ledger")
-                ledger_cnt = int(cur.fetchone()["cnt"])
-                cur.execute("SELECT COUNT(*) AS cnt FROM applied_decisions")
-                applied_cnt = int(cur.fetchone()["cnt"])
+        with (
+            conn_factory.connect() as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_subscriptions,
+                    SUM(CASE WHEN outage_impacted THEN 1 ELSE 0 END) AS outage_impacted,
+                    COALESCE(SUM(credit_balance_usd), 0)::float AS total_credits_usd
+                FROM subscriptions
+                """
+            )
+            sub_stats = dict(cur.fetchone())
+            cur.execute("SELECT COUNT(*) AS cnt FROM credit_ledger")
+            ledger_cnt = int(cur.fetchone()["cnt"])
+            cur.execute("SELECT COUNT(*) AS cnt FROM applied_decisions")
+            applied_cnt = int(cur.fetchone()["cnt"])
         return {
             "postgres": {
                 **sub_stats,
@@ -109,10 +113,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             clauses.append("outage_impacted = TRUE")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(limit)
-        with conn_factory.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"""
+        with conn_factory.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"""
                     SELECT subscription_id, customer_id, region, plan_tier,
                            monthly_fee_usd::float AS monthly_fee_usd,
                            credit_balance_usd::float AS credit_balance_usd,
@@ -122,9 +125,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     ORDER BY subscription_id
                     LIMIT %s
                     """,
-                    params,
-                )
-                return [dict(r) for r in cur.fetchall()]
+                params,
+            )
+            return [dict(r) for r in cur.fetchall()]
 
     @api.post("/api/gate/evaluate")
     def evaluate_ticket(req: GateEvaluateRequest) -> dict[str, Any]:

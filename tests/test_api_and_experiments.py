@@ -25,4 +25,4 @@ def test_full_experiment_suite_via_api(settings):
 
     r_audit = client.get("/api/audit")
     assert r_audit.status_code == 200
-    assert r_audit.json()["summary"]["total_events"] >= 28
+    assert r_audit.json()["summary"]["total_events"] == 28

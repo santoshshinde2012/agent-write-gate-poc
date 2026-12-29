@@ -42,7 +42,7 @@ def exp2_concurrent_drift_ticket() -> Ticket:
 
 
 def exp3_idempotent_replay_ticket() -> Ticket:
-    """Exp 3: Safe 4-row APAC Starter outage credit used for mid-commit crash & replay."""
+    """Exp 3: Safe 4-row APAC Starter outage credit used for pre-commit rollback and replay."""
     return Ticket(
         ticket_id="TKT-EXP3-001",
         title="APAC Starter Outage Goodwill Credit ($35)",

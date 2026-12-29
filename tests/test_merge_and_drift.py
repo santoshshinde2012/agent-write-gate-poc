@@ -27,4 +27,8 @@ def test_concurrent_prod_drift_blocks_blind_overwrite(gate, conn_factory):
     assert decision.diff_report.passed is True
     assert decision.outcome == GateOutcome.BLOCKED_DRIFT
     assert len(decision.drift_conflicts) == 3
-    assert {c.subscription_id for c in decision.drift_conflicts} == {"SUB-0001", "SUB-0002", "SUB-0003"}
+    assert {c.subscription_id for c in decision.drift_conflicts} == {
+        "SUB-0001",
+        "SUB-0002",
+        "SUB-0003",
+    }

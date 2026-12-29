@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -48,7 +48,7 @@ class ProposedAction(BaseModel):
 class BranchHandle(BaseModel):
     branch_name: str
     source_db: str
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     creation_ms: float
     base_versions: dict[str, int] = Field(default_factory=dict)
 
@@ -112,7 +112,7 @@ class MergeDecision(BaseModel):
     drift_conflicts: list[DriftConflict] = Field(default_factory=list)
     idempotent_replay: bool = False
     error_message: str | None = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class AuditRecord(BaseModel):

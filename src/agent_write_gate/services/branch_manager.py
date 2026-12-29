@@ -1,4 +1,4 @@
-"""Copy-on-write style PostgreSQL database branching via CREATE DATABASE ... TEMPLATE."""
+"""Full PostgreSQL database copies via CREATE DATABASE ... TEMPLATE."""
 
 from __future__ import annotations
 
@@ -32,20 +32,22 @@ class PostgresBranchManager:
         last_err: Exception | None = None
         for attempt in range(10):
             try:
-                with self._conn_factory.connect(admin_db, autocommit=True) as conn:
-                    with conn.cursor() as cur:
-                        cur.execute(
-                            """
-                            SELECT pg_terminate_backend(pid)
-                            FROM pg_stat_activity
-                            WHERE datname = %s
-                              AND pid <> pg_backend_pid()
-                              AND state = 'idle'
-                            """,
-                            (prod_db,),
-                        )
-                        cur.execute(f'DROP DATABASE IF EXISTS "{branch_name}"')
-                        cur.execute(f'CREATE DATABASE "{branch_name}" TEMPLATE "{prod_db}"')
+                with (
+                    self._conn_factory.connect(admin_db, autocommit=True) as conn,
+                    conn.cursor() as cur,
+                ):
+                    cur.execute(
+                        """
+                        SELECT pg_terminate_backend(pid)
+                        FROM pg_stat_activity
+                        WHERE datname = %s
+                          AND pid <> pg_backend_pid()
+                          AND state = 'idle'
+                        """,
+                        (prod_db,),
+                    )
+                    cur.execute(f'DROP DATABASE IF EXISTS "{branch_name}"')
+                    cur.execute(f'CREATE DATABASE "{branch_name}" TEMPLATE "{prod_db}"')
                 last_err = None
                 break
             except psycopg.errors.ObjectInUse as exc:
@@ -68,27 +70,38 @@ class PostgresBranchManager:
         with self._conn_factory.connect(branch.branch_name) as conn:
             with conn.cursor() as cur:
                 cur.execute(sql)
-                affected = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+                affected = (
+                    cur.rowcount
+                    if cur.rowcount is not None and cur.rowcount >= 0
+                    else 0
+                )
             conn.commit()
         return affected
 
     def drop_branch(self, branch: BranchHandle) -> None:
         """Terminates any remaining sessions on the branch and drops the branch database."""
         admin_db = self._conn_factory.settings.pg_admin_db
-        with self._conn_factory.connect(admin_db, autocommit=True) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT pg_terminate_backend(pid)
-                    FROM pg_stat_activity
-                    WHERE datname = %s AND pid <> pg_backend_pid()
-                    """,
-                    (branch.branch_name,),
-                )
-                cur.execute(f'DROP DATABASE IF EXISTS "{branch.branch_name}"')
+        with (
+            self._conn_factory.connect(admin_db, autocommit=True) as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(
+                """
+                SELECT pg_terminate_backend(pid)
+                FROM pg_stat_activity
+                WHERE datname = %s AND pid <> pg_backend_pid()
+                """,
+                (branch.branch_name,),
+            )
+            cur.execute(f'DROP DATABASE IF EXISTS "{branch.branch_name}"')
 
     def _snapshot_versions(self, dbname: str) -> dict[str, int]:
-        with self._conn_factory.connect(dbname) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT subscription_id, row_version FROM subscriptions")
-                return {row["subscription_id"]: int(row["row_version"]) for row in cur.fetchall()}
+        with (
+            self._conn_factory.connect(dbname) as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute("SELECT subscription_id, row_version FROM subscriptions")
+            return {
+                row["subscription_id"]: int(row["row_version"])
+                for row in cur.fetchall()
+            }

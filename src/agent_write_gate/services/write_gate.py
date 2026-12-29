@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 import uuid
-from datetime import datetime, timezone
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
 
 from agent_write_gate.domain.models import (
     AuditRecord,
@@ -28,7 +28,7 @@ from agent_write_gate.interfaces.protocols import (
 
 
 class WriteGateOrchestrator:
-    """Single entry point orchestrating safe copy-on-write agentic database writes."""
+    """Single entry point orchestrating agent writes on a disposable PostgreSQL clone."""
 
     def __init__(
         self,
@@ -59,20 +59,22 @@ class WriteGateOrchestrator:
         effective_policy = self._effective_policy(ticket, policy)
         action = self._agent.propose_action(ticket)
 
-        branch = self._branches.create_branch(f"{ticket.ticket_id}_{uuid.uuid4().hex[:6]}")
+        branch = self._branches.create_branch(
+            f"{ticket.ticket_id}_{uuid.uuid4().hex[:6]}"
+        )
         drift_conflicts: list[DriftConflict] = []
         idempotent_replay = False
         error_msg: str | None = None
 
         try:
-            # Optional hook (e.g., Exp 2 simulates concurrent prod traffic while agent works)
+            # Exp 2 runs this callback synchronously after cloning and before branch SQL.
             if on_branch_ready is not None:
                 on_branch_ready(branch)
 
             # Check static destructive SQL before running on branch
-            static_violations = getattr(self._diff_gate, "check_sql_safety", lambda *_: [])(
-                action.sql, effective_policy
-            )
+            static_violations = getattr(
+                self._diff_gate, "check_sql_safety", lambda *_: []
+            )(action.sql, effective_policy)
             if static_violations:
                 diff_report = SemanticDiffReport(
                     branch_name=branch.branch_name,
@@ -85,7 +87,9 @@ class WriteGateOrchestrator:
                 )
             else:
                 self._branches.execute_on_branch(branch, action.sql)
-                diff_report = self._diff_gate.analyze(branch, action.sql, effective_policy)
+                diff_report = self._diff_gate.analyze(
+                    branch, action.sql, effective_policy
+                )
 
             if mode == ExecutionMode.SHADOW:
                 outcome = (
@@ -144,13 +148,15 @@ class WriteGateOrchestrator:
                         outcome=decision.outcome.value,
                         rows_touched=decision.diff_report.rows_touched,
                         total_credit_delta_usd=decision.diff_report.total_credit_delta_usd,
-                        affected_regions=",".join(decision.diff_report.affected_regions),
+                        affected_regions=",".join(
+                            decision.diff_report.affected_regions
+                        ),
                         policy_violations=len(decision.diff_report.violations),
                         drift_conflicts=len(decision.drift_conflicts),
                         branch_creation_ms=decision.branch_creation_ms,
                         total_latency_ms=decision.total_latency_ms,
                         idempotent_replay=decision.idempotent_replay,
-                        created_at_iso=datetime.now(timezone.utc).isoformat(),
+                        created_at_iso=datetime.now(UTC).isoformat(),
                     )
                 )
 

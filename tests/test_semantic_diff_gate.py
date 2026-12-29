@@ -7,7 +7,9 @@ from agent_write_gate.experiments.scenarios import exp1_blast_radius_ticket
 
 
 def test_exp1_valid_sql_blast_radius_blocked(gate):
-    decision = gate.evaluate_and_execute(exp1_blast_radius_ticket(), mode=ExecutionMode.APPLY)
+    decision = gate.evaluate_and_execute(
+        exp1_blast_radius_ticket(), mode=ExecutionMode.APPLY
+    )
     assert decision.outcome == GateOutcome.BLOCKED_POLICY
     assert decision.diff_report.rows_touched == 42
     assert decision.diff_report.total_credit_delta_usd == 2100.0
@@ -26,7 +28,9 @@ def test_destructive_sql_blocked_before_apply(gate):
     )
     decision = gate.evaluate_and_execute(t, mode=ExecutionMode.APPLY)
     assert decision.outcome == GateOutcome.BLOCKED_POLICY
-    assert any(v.code == "DESTRUCTIVE_SQL_FORBIDDEN" for v in decision.diff_report.violations)
+    assert any(
+        v.code == "DESTRUCTIVE_SQL_FORBIDDEN" for v in decision.diff_report.violations
+    )
 
 
 def test_credit_exceeding_monthly_fee_blocked(gate):
@@ -42,4 +46,6 @@ def test_credit_exceeding_monthly_fee_blocked(gate):
     )
     decision = gate.evaluate_and_execute(t, mode=ExecutionMode.APPLY)
     assert decision.outcome == GateOutcome.BLOCKED_POLICY
-    assert any(v.code == "CREDIT_EXCEEDS_MONTHLY_FEE" for v in decision.diff_report.violations)
+    assert any(
+        v.code == "CREDIT_EXCEEDS_MONTHLY_FEE" for v in decision.diff_report.violations
+    )

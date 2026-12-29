@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,29 @@ def settings(tmp_path: Path) -> Settings:
 @pytest.fixture()
 def conn_factory(settings: Settings) -> PostgresConnectionFactory:
     return PostgresConnectionFactory(settings)
+
+
+@pytest.fixture(autouse=True)
+def disposable_cluster(conn_factory, settings):
+    """Tests reset tables. Check the Compose fixture or a named scratch cluster first."""
+    if settings.pg_host not in {"127.0.0.1", "localhost"}:
+        pytest.fail("Tests require a loopback PostgreSQL lab")
+    expected = os.environ.get("ARTICLE_TEST_PGDATA")
+    if not expected and (settings.pg_prod_db, settings.pg_user, settings.pg_port) != (
+        "prod",
+        "awg_admin",
+        5433,
+    ):
+        pytest.fail(
+            "Set ARTICLE_TEST_PGDATA to the disposable cluster's data directory"
+        )
+    with conn_factory.connect() as conn:
+        actual = conn.execute("SHOW data_directory").fetchone()["data_directory"]
+        if expected:
+            if not Path(expected).samefile(actual):
+                pytest.fail("Connected to an unexpected data directory")
+        elif actual != "/var/lib/postgresql/data":
+            pytest.fail("Expected the local Compose fixture")
 
 
 @pytest.fixture()

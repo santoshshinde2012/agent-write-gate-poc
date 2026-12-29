@@ -14,15 +14,39 @@ TIER_FEES = {
 }
 
 COMPANY_PREFIXES = [
-    "Northstar", "Cobalt", "Meridian", "Vertex", "Lumen",
-    "Helios", "Cinder", "Aether", "Stratos", "Keystone",
-    "Harbor", "Summit", "Beacon", "Vanguard", "Alder",
-    "Solstice", "Quarry", "Boreal", "Cascade", "Juniper",
+    "Northstar",
+    "Cobalt",
+    "Meridian",
+    "Vertex",
+    "Lumen",
+    "Helios",
+    "Cinder",
+    "Aether",
+    "Stratos",
+    "Keystone",
+    "Harbor",
+    "Summit",
+    "Beacon",
+    "Vanguard",
+    "Alder",
+    "Solstice",
+    "Quarry",
+    "Boreal",
+    "Cascade",
+    "Juniper",
 ]
 
 COMPANY_SUFFIXES = [
-    "Labs", "Cloud", "Systems", "Analytics", "Commerce",
-    "Logistics", "Health", "Finance", "Robotics", "Media",
+    "Labs",
+    "Cloud",
+    "Systems",
+    "Analytics",
+    "Commerce",
+    "Logistics",
+    "Health",
+    "Finance",
+    "Robotics",
+    "Media",
 ]
 
 
@@ -54,7 +78,16 @@ class DatabaseSeeder:
                     INSERT INTO customers (customer_id, company_name, region, tier, status)
                     VALUES (%s, %s, %s, %s, %s)
                     """,
-                    [(r["customer_id"], r["company_name"], r["region"], r["tier"], r["cust_status"]) for r in rows],
+                    [
+                        (
+                            r["customer_id"],
+                            r["company_name"],
+                            r["region"],
+                            r["tier"],
+                            r["cust_status"],
+                        )
+                        for r in rows
+                    ],
                 )
                 cur.executemany(
                     """
@@ -81,13 +114,17 @@ class DatabaseSeeder:
             conn.commit()
 
         eu_pro_outage = sum(
-            1 for r in rows if r["region"] == "EU" and r["tier"] == "Pro" and r["outage_impacted"]
+            1
+            for r in rows
+            if r["region"] == "EU" and r["tier"] == "Pro" and r["outage_impacted"]
         )
         total_pro_outage = sum(
             1 for r in rows if r["tier"] == "Pro" and r["outage_impacted"]
         )
         apac_starter_outage = sum(
-            1 for r in rows if r["region"] == "APAC" and r["tier"] == "Starter" and r["outage_impacted"]
+            1
+            for r in rows
+            if r["region"] == "APAC" and r["tier"] == "Starter" and r["outage_impacted"]
         )
         return SeedSummary(
             total_customers=len(rows),
@@ -99,11 +136,15 @@ class DatabaseSeeder:
 
     def _ensure_prod_database(self) -> None:
         prod_db = self._conn_factory.settings.pg_prod_db
-        with self._conn_factory.connect(self._conn_factory.settings.pg_admin_db, autocommit=True) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (prod_db,))
-                if cur.fetchone() is None:
-                    cur.execute(f'CREATE DATABASE "{prod_db}"')
+        with (
+            self._conn_factory.connect(
+                self._conn_factory.settings.pg_admin_db, autocommit=True
+            ) as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (prod_db,))
+            if cur.fetchone() is None:
+                cur.execute(f'CREATE DATABASE "{prod_db}"')
 
     def _build_seed_rows(self) -> list[dict]:
         """Constructs 500 deterministic accounts with exact outage cohorts for experiments."""
@@ -136,7 +177,9 @@ class DatabaseSeeder:
         def add_row(region: str, tier: str, outage: bool, sub_status: str) -> None:
             nonlocal idx
             prefix = COMPANY_PREFIXES[(idx - 1) % len(COMPANY_PREFIXES)]
-            suffix = COMPANY_SUFFIXES[((idx - 1) // len(COMPANY_PREFIXES)) % len(COMPANY_SUFFIXES)]
+            suffix = COMPANY_SUFFIXES[
+                ((idx - 1) // len(COMPANY_PREFIXES)) % len(COMPANY_SUFFIXES)
+            ]
             rows.append(
                 {
                     "customer_id": f"CUST-{idx:04d}",

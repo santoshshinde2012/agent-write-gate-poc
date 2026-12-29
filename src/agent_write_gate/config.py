@@ -16,7 +16,9 @@ class Settings:
     pg_prod_db: str = os.getenv("AWG_PG_DB", "prod")
     pg_admin_db: str = os.getenv("AWG_PG_ADMIN_DB", "postgres")
     delta_path: Path = Path(os.getenv("AWG_DELTA_PATH", "data/delta/mutation_audit"))
-    results_path: Path = Path(os.getenv("AWG_RESULTS_PATH", "data/experiment_results.json"))
+    results_path: Path = Path(
+        os.getenv("AWG_RESULTS_PATH", "data/experiment_results.json")
+    )
     api_host: str = os.getenv("AWG_API_HOST", "127.0.0.1")
     api_port: int = int(os.getenv("AWG_API_PORT", "8101"))
     ollama_url: str = os.getenv("AWG_OLLAMA_URL", "")

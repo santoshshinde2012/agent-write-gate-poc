@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run all 4 Agent Write Gate experiments end to end against Postgres + Delta Lake."""
 
 from __future__ import annotations
@@ -19,6 +18,8 @@ def main() -> None:
         print(f"       {exp['summary']}")
     print("\nDelta Audit Summary:")
     print(json.dumps(results["delta_stats"], indent=2))
+    if not all(exp["passed"] for exp in results["experiments"]):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

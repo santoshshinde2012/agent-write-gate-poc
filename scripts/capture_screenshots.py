@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
 """Capture 2x HiDPI screenshots of the live Streamlit Review Console."""
 
 from __future__ import annotations
 
-import sys
 import time
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
-OUT_DIR = Path("/workspace/agent-write-gate-poc/docs/images")
+OUT_DIR = Path(__file__).resolve().parents[1] / "docs" / "images"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 UI_URL = "http://127.0.0.1:8501"
 
@@ -40,7 +39,9 @@ def main() -> None:
             page.wait_for_selector('[data-testid="stMetric"]', timeout=30000)
             time.sleep(2.0)
             # Hide Streamlit top deploy toolbar for clean screenshot
-            page.add_style_tag(content="header[data-testid='stHeader'] { visibility: hidden; height: 0; } .block-container { padding-top: 1rem !important; }")
+            page.add_style_tag(
+                content="header[data-testid='stHeader'] { visibility: hidden; height: 0; } .block-container { padding-top: 1rem !important; }"
+            )
             time.sleep(0.5)
             out_path = OUT_DIR / filename
             page.screenshot(path=str(out_path), full_page=True)
